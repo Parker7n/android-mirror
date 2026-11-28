@@ -156,7 +156,7 @@ jobs:
               buildFeatures { compose = true; viewBinding = true }
               packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }
           }
-          val extra = file("extra-deps.txt").takeIf { it.exists() }?.readLines()?.map { it.trim() }?.filter { it.isNotEmpty() && !it.startsWith("#") } ?: emptyList()
+          val extraDeps = file("extra-deps.txt").takeIf { it.exists() }?.readLines()?.map { it.trim() }?.filter { it.isNotEmpty() && !it.startsWith("#") } ?: emptyList()
           dependencies {
               implementation(platform(libs.androidx.compose.bom))
               implementation(libs.androidx.core.ktx)
@@ -184,7 +184,7 @@ jobs:
               implementation(libs.material)
               implementation(libs.androidx.constraintlayout)
               implementation(libs.androidx.recyclerview)
-              extra.forEach { implementation(it) }
+              extraDeps.forEach { implementation(it) }
               testImplementation(libs.junit)
               androidTestImplementation(platform(libs.androidx.compose.bom))
               androidTestImplementation(libs.androidx.junit)
