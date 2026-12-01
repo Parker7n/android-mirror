@@ -1,0 +1,94 @@
+name: Build ORT GenAI Android AAR
+
+on:
+  workflow_dispatch:
+    inputs:
+      genai_ref:
+        description: "onnxruntime-genai tag or branch"
+        default: "v0.17.0"
+        type: string
+      ort_version:
+        description: "onnxruntime-android version from Maven Central (must match what this GenAI version expects)"
+        default: "1.27.0"
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Check out onnxruntime-genai
+        uses: actions/checkout@v4
+        with:
+          repository: microsoft/onnxruntime-genai
+          ref: ${{ inputs.genai_ref }}
+          submodules: recursive
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Locate Android SDK and NDK
+        run: |
+          set -e
+          NDK="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "NDK=$NDK"
+          test -d "$NDK"
+          echo "NDK_PATH=$NDK" >> "$GITHUB_ENV"
+
+      - name: Download ONNX Runtime Android AAR and unpack headers and libs
+        run: |
+          set -e
+          V="${{ inputs.ort_version }}"
+          mkdir -p ort_aar ort_home/include ort_home/lib
+          curl -fsSL -o "ort_aar/onnxruntime-android-$V.aar" \
+            "https://repo1.maven.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/$V/onnxruntime-android-$V.aar"
+          cd ort_aar && unzip -q -o "onnxruntime-android-$V.aar" -d x && cd ..
+          cp -r ort_aar/x/headers/* ort_home/include/
+          cp ort_aar/x/jni/arm64-v8a/libonnxruntime.so ort_home/lib/
+          ls -R ort_home | head -30
+
+      - name: Build GenAI Android AAR (arm64-v8a)
+        run: |
+          set -e
+          python3 -m pip install --upgrade pip cmake ninja
+          python3 build.py \
+            --skip_wheel \
+            --build_java \
+            --android \
+            --android_home "$ANDROID_HOME" \
+            --android_ndk_path "$NDK_PATH" \
+            --android_abi arm64-v8a \
+            --ort_home "$GITHUB_WORKSPACE/ort_home" \
+            --config Release
+
+      - name: Collect and verify AAR
+        run: |
+          set -e
+          mkdir -p out
+          AAR="$(find build -name '*.aar' | head -n1)"
+          test -n "$AAR" || { echo "No AAR produced"; exit 1; }
+          cp "$AAR" out/onnxruntime-genai-android.aar
+          cp "ort_aar/onnxruntime-android-${{ inputs.ort_version }}.aar" out/onnxruntime-android.aar
+          unzip -l out/onnxruntime-genai-android.aar | tee aar.txt
+          grep -q "jni/arm64-v8a/.*genai.*\.so" aar.txt || { echo "GenAI native lib missing from AAR"; exit 1; }
+          grep -q "classes.jar" aar.txt || { echo "classes.jar missing from AAR"; exit 1; }
+          ls -l out
+
+      - name: Publish release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          TAG="genai-aar"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "ORT GenAI Android AAR" --notes "Built from microsoft/onnxruntime-genai ${{ inputs.genai_ref }} with onnxruntime-android ${{ inputs.ort_version }}, arm64-v8a."
+          gh release upload "$TAG" out/onnxruntime-genai-android.aar out/onnxruntime-android.aar --clobber
