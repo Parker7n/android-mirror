@@ -242,8 +242,8 @@ jobs:
           printf '%s' "$EXTRA_DEPS" \
             | tr ',[:space:]' '\n' \
             | sed '/^$/d' > app/extra-deps.txt
-                - name: Install Android SDK pieces
-                  run: |
+      - name: Install Android SDK pieces
+        run: |
           set -e
           echo "ANDROID_HOME=$ANDROID_HOME"
           SM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
