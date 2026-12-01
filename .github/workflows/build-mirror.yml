@@ -238,9 +238,12 @@ jobs:
           import org.junit.Test
           class WarmTest { @Test fun ok() { assertEquals(2, 1 + 1) } }
           EOF_7
-          printf '%s\n' "$EXTRA_DEPS" > app/extra-deps.txt
-      - name: Install Android SDK pieces
-        run: |
+          mkdir -p app
+          printf '%s' "$EXTRA_DEPS" \
+            | tr ',[:space:]' '\n' \
+            | sed '/^$/d' > app/extra-deps.txt
+                - name: Install Android SDK pieces
+                  run: |
           set -e
           echo "ANDROID_HOME=$ANDROID_HOME"
           SM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
