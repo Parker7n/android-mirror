@@ -53,12 +53,18 @@ jobs:
       - name: Package and verify
         run: |
           set -e
-          TAG="llama-android"
-          REPO="$GITHUB_REPOSITORY"
-          gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1 || gh release create "$TAG" --repo "$REPO" --title "llama.cpp Android arm64" --notes "Built from ggml-org/llama.cpp ${{ inputs.llama_ref }} at $LLAMA_SHA."
-          gh release upload "$TAG" llama-android-arm64.tar.gz --repo "$REPO" --clobber
+          mkdir -p pkg/lib/arm64-v8a pkg/include
+          find build-android -name '*.so' -exec cp {} pkg/lib/arm64-v8a/ \;
+          cp "$NDK_PATH"/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so pkg/lib/arm64-v8a/
+          cp include/*.h pkg/include/
+          cp ggml/include/*.h pkg/include/
+          ls -l pkg/lib/arm64-v8a
+          test -f pkg/lib/arm64-v8a/libllama.so || { echo "libllama.so missing"; exit 1; }
+          file pkg/lib/arm64-v8a/libllama.so | grep -q "ARM aarch64" || { echo "not aarch64"; exit 1; }
+          echo "$LLAMA_SHA" > pkg/LLAMA_COMMIT.txt
+          tar -czf llama-android-arm64.tar.gz -C pkg .
 
-            - name: Publish release
+      - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
