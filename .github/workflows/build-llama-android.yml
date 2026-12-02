@@ -58,7 +58,7 @@ jobs:
           gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1 || gh release create "$TAG" --repo "$REPO" --title "llama.cpp Android arm64" --notes "Built from ggml-org/llama.cpp ${{ inputs.llama_ref }} at $LLAMA_SHA."
           gh release upload "$TAG" llama-android-arm64.tar.gz --repo "$REPO" --clobber
 
-            - name: Publish release
+      - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
