@@ -1,0 +1,74 @@
+name: Build llama.cpp Android
+
+on:
+  workflow_dispatch:
+    inputs:
+      llama_ref:
+        description: "llama.cpp branch or tag"
+        default: "master"
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out llama.cpp
+        uses: actions/checkout@v4
+        with:
+          repository: ggml-org/llama.cpp
+          ref: ${{ inputs.llama_ref }}
+
+      - name: Locate NDK
+        run: |
+          set -e
+          NDK="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          test -d "$NDK"
+          echo "NDK_PATH=$NDK" >> "$GITHUB_ENV"
+          echo "LLAMA_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+
+      - name: Configure
+        run: |
+          cmake -S . -B build-android -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$NDK_PATH/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-28 \
+            -DANDROID_STL=c++_shared \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_SHARED_LIBS=ON \
+            -DGGML_NATIVE=OFF \
+            -DGGML_OPENMP=OFF \
+            -DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16 \
+            -DLLAMA_CURL=OFF \
+            -DLLAMA_BUILD_TESTS=OFF \
+            -DLLAMA_BUILD_EXAMPLES=OFF \
+            -DLLAMA_BUILD_SERVER=OFF
+
+      - name: Build
+        run: cmake --build build-android --config Release -j 4
+
+      - name: Package and verify
+        run: |
+          set -e
+          mkdir -p pkg/lib/arm64-v8a pkg/include
+          find build-android -name '*.so' -exec cp {} pkg/lib/arm64-v8a/ \;
+          cp "$NDK_PATH"/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so pkg/lib/arm64-v8a/
+          cp include/*.h pkg/include/
+          cp ggml/include/*.h pkg/include/
+          ls -l pkg/lib/arm64-v8a
+          test -f pkg/lib/arm64-v8a/libllama.so || { echo "libllama.so missing"; exit 1; }
+          file pkg/lib/arm64-v8a/libllama.so | grep -q "ARM aarch64" || { echo "not aarch64"; exit 1; }
+          echo "$LLAMA_SHA" > pkg/LLAMA_COMMIT.txt
+          tar -czf llama-android-arm64.tar.gz -C pkg .
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          TAG="llama-android"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "llama.cpp Android arm64" --notes "Built from ggml-org/llama.cpp ${{ inputs.llama_ref }} at $LLAMA_SHA."
+          gh release upload "$TAG" llama-android-arm64.tar.gz --clobber
