@@ -48,7 +48,7 @@ jobs:
             -DLLAMA_BUILD_SERVER=OFF
 
       - name: Build
-        run: cmake --build build-android --config Release -j 4
+        run: cmake --build build-android --config Release -j 4 --target llama llama-common
 
       - name: Package and verify
         run: |
