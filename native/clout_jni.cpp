@@ -43,6 +43,48 @@ std::string tokenToPiece(const llama_vocab *v, llama_token t) {
     return std::string(buf, (size_t) n);
 }
 
+// Tokenize and bring the KV cache in line with the prompt, reusing the shared prefix.
+// Returns 0 ok, -2 tokenize failed, -3 too long, -4 decode failed, 1 cancelled.
+int prefill(Engine *e, const std::string &prompt, int reserve) {
+    std::vector<llama_token> toks(prompt.size() + 16);
+    int n = llama_tokenize(e->vocab, prompt.c_str(), (int) prompt.size(), toks.data(), (int) toks.size(), false, true);
+    if (n < 0) {
+        toks.resize((size_t) -n);
+        n = llama_tokenize(e->vocab, prompt.c_str(), (int) prompt.size(), toks.data(), (int) toks.size(), false, true);
+    }
+    if (n <= 0) return -2;
+    toks.resize((size_t) n);
+    if (n + reserve > e->nCtx) return -3;
+
+    size_t common = 0;
+    while (common < e->cached.size() && common < toks.size() && e->cached[common] == toks[common]) common++;
+    if (common == toks.size()) common--;   // always decode at least one token to get logits
+    e->lastPromptTokens = n;
+    e->lastReusedTokens = (int) common;
+    llama_memory_t mem = llama_get_memory(e->ctx);
+    if (!llama_memory_seq_rm(mem, 0, (llama_pos) common, -1)) {
+        llama_memory_clear(mem, true);
+        common = 0;
+        e->lastReusedTokens = 0;
+    }
+    e->cached.resize(common);
+
+    for (size_t i = common; i < toks.size(); i += (size_t) e->nBatch) {
+        int cnt = (int) std::min((size_t) e->nBatch, toks.size() - i);
+        llama_batch b = llama_batch_get_one(&toks[i], cnt);
+        if (llama_decode(e->ctx, b) != 0) {
+            llama_memory_clear(mem, true);
+            e->cached.clear();
+            return -4;
+        }
+        for (int k = 0; k < cnt; k++) e->cached.push_back(toks[i + (size_t) k]);
+        if (e->cancel) return 1;
+    }
+    return 0;
+}
+}  // namespace
+
+extern "C" {
 JNIEXPORT jlong JNICALL
 Java_com_clout_assistant_engine_LlamaBridge_nativeLoad(JNIEnv *env, jobject, jstring jpath, jint nCtx,
                                                        jint nThreads, jboolean lazy) {
