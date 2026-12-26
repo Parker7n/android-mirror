@@ -77,8 +77,8 @@ jobs:
           # can be added to a project; it then needs a mirror refresh (or open network / GitHub Actions CI).
           [versions]
           agp = "8.7.3"
-          kotlin = "2.4.0"
-          ksp = "2.4.0-2.0.0"
+          kotlin = "2.5.0"
+          ksp = "2.3.15"
           composeBom = "2024.10.01"
           coreKtx = "1.13.1"
           lifecycle = "2.8.7"
